@@ -699,7 +699,7 @@ function selectRegisterRole(role) {
     } else {
         if (classGroup) classGroup.classList.add('hidden');
         if (secretGroup) secretGroup.classList.remove('hidden');
-        if (secretText) secretText.textContent = role === 'teacher' ? 'Giáo viên (mã GV2026)' : 'Quản trị (mã ADMIN2026)';
+        if (secretText) secretText.textContent = role === 'teacher' ? 'Giáo viên' : 'Quản trị';
     }
 }
 
@@ -770,13 +770,13 @@ function handleRegister(e) {
     // Role security check
     if (role === 'teacher') {
         if (secretCode !== 'GV2026' && secretCode !== 'gv2026' && secretCode !== 'teacher') {
-            showToast('🛡️', 'Mã xác thực Giáo Viên không đúng! Gợi ý: Hãy nhập "GV2026".');
+            showToast('🛡️', 'Mã xác thực Giáo Viên không chính xác! Vui lòng liên hệ nhà trường để được cấp mã.');
             document.getElementById('reg-secret-code').focus();
             return;
         }
     } else if (role === 'admin') {
         if (secretCode !== 'ADMIN2026' && secretCode !== 'admin2026' && secretCode !== 'admin') {
-            showToast('🛡️', 'Mã xác thực Quản Trị Viên không đúng! Gợi ý: Hãy nhập "ADMIN2026".');
+            showToast('🛡️', 'Mã xác thực Quản Trị Viên không chính xác! Vui lòng liên hệ nhà trường để được cấp mã.');
             document.getElementById('reg-secret-code').focus();
             return;
         }
