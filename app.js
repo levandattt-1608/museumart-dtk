@@ -357,37 +357,38 @@ function getInitialPresetArtworks() {
 // ========================================================
 // 💾 DATA ACCESS
 // ========================================================
+let inMemoryArtworksCache = null;
+
 function getArtworks() {
+    if (Array.isArray(inMemoryArtworksCache) && inMemoryArtworksCache.length > 0) {
+        return inMemoryArtworksCache;
+    }
     try {
         const data = localStorage.getItem(STORAGE_KEYS.artworks);
         if (data) {
             const parsed = JSON.parse(data);
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+            if (Array.isArray(parsed) && parsed.length > 0) {
+                inMemoryArtworksCache = parsed;
+                return parsed;
+            }
         }
     } catch (e) {
         console.error('Error reading artworks:', e);
     }
     const presets = getInitialPresetArtworks();
+    inMemoryArtworksCache = presets;
     saveArtworks(presets, true);
     return presets;
 }
 
-function saveArtworks(artworks, skipCloudSync = false) {
+function saveArtworks(artworks, skipCloudSync = true) {
+    if (Array.isArray(artworks)) {
+        inMemoryArtworksCache = artworks;
+    }
     try {
         localStorage.setItem(STORAGE_KEYS.artworks, JSON.stringify(artworks));
     } catch (e) {
-        console.error('QuotaExceeded:', e);
-    }
-
-    // Only sync to Firebase if explicitly allowed AND artworks has actual content
-    if (!skipCloudSync && typeof firebaseDb !== 'undefined' && firebaseDb && Array.isArray(artworks) && artworks.length > 0) {
-        const artObj = {};
-        artworks.forEach(a => {
-            if (a && a.id) artObj[a.id] = a;
-        });
-        firebaseDb.ref('artworks').set(artObj).catch(err => {
-            console.warn('Firebase saveArtworks sync error:', err);
-        });
+        console.warn('localStorage QuotaExceeded (dữ liệu vẫn được giữ đầy đủ trong bộ nhớ phiên & Cloud):', e);
     }
 }
 
@@ -1251,7 +1252,10 @@ function deleteArtworkByAdmin(artId) {
     if (!confirm('Bạn có chắc chắn muốn gỡ tác phẩm này với tư cách Quản Trị Viên?')) return;
     let artworks = getArtworks();
     artworks = artworks.filter(a => a.id !== artId);
-    saveArtworks(artworks);
+    saveArtworks(artworks, true);
+    if (typeof firebaseDb !== 'undefined' && firebaseDb && artId) {
+        firebaseDb.ref('artworks/' + artId).remove().catch(e => console.error('Firebase remove error:', e));
+    }
     showToast('🗑️', 'Quản trị viên đã gỡ tác phẩm khỏi bảo tàng.');
     renderAdminArtworks();
     renderGallery();
@@ -1764,7 +1768,7 @@ function compressAndLoadImage(file, callback) {
         const img = new Image();
         img.onload = () => {
             const canvas = document.createElement('canvas');
-            const MAX_DIM = 1200;
+            const MAX_DIM = 900;
             let width = img.width;
             let height = img.height;
 
@@ -1785,7 +1789,7 @@ function compressAndLoadImage(file, callback) {
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
 
-            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.72);
             callback(compressedDataUrl);
         };
         img.src = e.target.result;
@@ -1937,11 +1941,16 @@ function submitArtwork() {
 
     const artworks = getArtworks();
     artworks.unshift(newArtwork);
-    saveArtworks(artworks);
+    saveArtworks(artworks, true);
 
     // Direct Real-time Cloud Push
     if (typeof firebaseDb !== 'undefined' && firebaseDb) {
-        firebaseDb.ref('artworks/' + newArtwork.id).set(newArtwork).catch(e => console.error('Cloud sync error:', e));
+        firebaseDb.ref('artworks/' + newArtwork.id).set(newArtwork)
+            .then(() => console.log('☁️ Đã đồng bộ tác phẩm lên Firebase:', newArtwork.id))
+            .catch(e => {
+                console.error('Cloud sync error:', e);
+                showToast('⚠️', 'Đã lưu trên máy này nhưng chưa đẩy được lên Đám mây. Hãy bấm "🔄 Đồng Bộ Thủ Công" khi có mạng!');
+            });
     }
 
     showToast('🎉', `Chúc mừng! Tác phẩm "${title}" đã được treo lên tường Bảo Tàng!`);
@@ -2504,7 +2513,10 @@ function submitStudentComment() {
         time: 'Vừa xong'
     });
 
-    saveArtworks(artworks);
+    saveArtworks(artworks, true);
+    if (typeof firebaseDb !== 'undefined' && firebaseDb) {
+        firebaseDb.ref('artworks/' + selectedArtworkId + '/comments').set(artworks[idx].comments).catch(e => console.error('Comment sync error:', e));
+    }
     input.value = '';
     renderArtworkComments(artworks[idx]);
     showToast('💬', 'Đã gửi lời bình luận đến tác giả!');
@@ -2744,8 +2756,12 @@ function deleteArtwork() {
 
     if (!confirm('Bạn có chắc chắn muốn gỡ tác phẩm này khỏi tường bảo tàng? Hành động này không thể hoàn tác.')) return;
 
-    const updated = artworks.filter(a => a.id !== selectedArtworkId);
-    saveArtworks(updated);
+    const deletedId = selectedArtworkId;
+    const updated = artworks.filter(a => a.id !== deletedId);
+    saveArtworks(updated, true);
+    if (typeof firebaseDb !== 'undefined' && firebaseDb && deletedId) {
+        firebaseDb.ref('artworks/' + deletedId).remove().catch(e => console.error('Firebase delete error:', e));
+    }
 
     closeArtworkModal();
     showToast('🗑️', 'Đã gỡ tác phẩm khỏi triển lãm');
@@ -4253,7 +4269,7 @@ function initFirebaseRealtimeSync() {
         firebaseDb.ref('artworks').on('value', (snapshot) => {
             const data = snapshot.val();
             if (data) {
-                const cloudArtworks = Array.isArray(data) ? data.filter(Boolean) : Object.values(data);
+                const cloudArtworks = (Array.isArray(data) ? data.filter(Boolean) : Object.values(data)).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
                 if (cloudArtworks.length > 0) {
                     console.log('📥 Received realtime artworks update:', cloudArtworks.length);
                     saveArtworks(cloudArtworks, true);
@@ -4328,7 +4344,7 @@ function initFirebaseRealtimeSync() {
                 const cloudThemes = Array.isArray(data) ? data.filter(Boolean) : Object.values(data);
                 if (cloudThemes.length > 0) {
                     localStorage.setItem(STORAGE_KEYS.themes, JSON.stringify(cloudThemes));
-                    renderThemeTabs();
+                    if (typeof renderThemeTabsAndSelects === "function") renderThemeTabsAndSelects();
                     const admThemesEl = document.getElementById('admin-tab-themes');
                     if (admThemesEl && !admThemesEl.classList.contains('hidden')) {
                         renderAdminThemes();
@@ -4468,9 +4484,9 @@ function pushLocalDataToFirebaseCloud() {
     });
 
     Promise.all([
-        firebaseDb.ref('artworks').set(artObj),
-        firebaseDb.ref('users').set(userObj),
-        firebaseDb.ref('themes').set(themeObj)
+        firebaseDb.ref('artworks').update(artObj),
+        firebaseDb.ref('users').update(userObj),
+        firebaseDb.ref('themes').update(themeObj)
     ]).then(() => {
         showToast('🎉', 'Thành công tuyệt vời! Toàn bộ ' + artworks.length + ' tranh vẽ đã được lưu lên Đám Mây. Tất cả mọi người trên mạng đều thấy ngay lập tức!');
     }).catch(err => {
@@ -4810,4 +4826,77 @@ function deleteMasterpiece(id) {
     closeMasterpieceModal();
     renderMasterpiecesSection();
     showToast('🗑️', 'Đã xóa kiệt tác "' + item.title + '" khỏi Góc Tham Khảo!');
+}
+
+
+// Manual Two-Way Sync (Push local artworks/users & Pull latest from Firebase)
+async function manualSyncWithCloud() {
+    if (!firebaseDb) {
+        initFirebaseRealtimeSync();
+        await new Promise(r => setTimeout(r, 800));
+    }
+
+    if (!firebaseDb) {
+        showToast('❌', 'Chưa kết nối được với máy chủ Đám mây Firebase. Vui lòng kiểm tra lại kết nối mạng!');
+        return;
+    }
+
+    showToast('⏳', 'Đang đồng bộ hai chiều với Đám mây Firebase...');
+
+    try {
+        // 1. Read local artworks (from memory & localStorage)
+        let localArtworks = [];
+        try {
+            const raw = localStorage.getItem(STORAGE_KEYS.artworks);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) localArtworks = parsed;
+            }
+        } catch (e) {}
+
+        if (Array.isArray(inMemoryArtworksCache)) {
+            const existingIds = new Set(localArtworks.map(a => a.id));
+            inMemoryArtworksCache.forEach(a => {
+                if (a && a.id && !existingIds.has(a.id)) localArtworks.push(a);
+            });
+        }
+
+        // Push non-demo local artworks one by one (safer for large payloads than 1 giant update)
+        const toPush = localArtworks.filter(a => a && a.id && !String(a.id).startsWith('art_demo_'));
+        let pushedCount = 0;
+        for (const art of toPush) {
+            await firebaseDb.ref('artworks/' + art.id).update(art);
+            pushedCount++;
+        }
+
+        // Push local users
+        const localUsers = getUsers();
+        const userObj = {};
+        localUsers.forEach(u => {
+            if (u && u.username) userObj[u.username] = u;
+        });
+        if (Object.keys(userObj).length > 0) {
+            await firebaseDb.ref('users').update(userObj);
+        }
+
+        // 2. Pull latest full artworks list from Firebase
+        const snap = await firebaseDb.ref('artworks').once('value');
+        const cloudData = snap.val();
+        if (cloudData) {
+            const cloudList = (Array.isArray(cloudData) ? cloudData.filter(Boolean) : Object.values(cloudData))
+                .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+            saveArtworks(cloudList, true);
+            populateClassFilter();
+            renderGallery();
+            updateMuseumStats();
+            const hallEl = document.getElementById('section-hall-of-fame');
+            if (hallEl && !hallEl.classList.contains('hidden')) renderHallOfFame();
+            showToast('✅', `Đồng bộ hoàn tất! Đã đẩy ${pushedCount} tranh từ máy này & đang hiển thị ${cloudList.length} tác phẩm trên toàn hệ thống.`);
+        } else {
+            showToast('✅', `Đã đẩy ${pushedCount} tác phẩm lên Đám mây!`);
+        }
+    } catch (err) {
+        console.error('Manual sync error:', err);
+        showToast('❌', 'Lỗi đồng bộ: ' + (err.message || 'Không rõ nguyên nhân'));
+    }
 }
