@@ -622,10 +622,21 @@ function applyRolePermissions() {
     // Sync upload artist name and class
     const uploadClass = document.getElementById('artwork-class');
     const plateArtist = document.getElementById('plate-artist');
-    if (uploadClass && currentUserObj && currentUserObj.className) {
-        uploadClass.value = currentUserObj.className;
+    const customArtistGroup = document.getElementById('upload-custom-artist-group');
+    const customArtistInput = document.getElementById('artwork-artist-name');
+
+    if (currentRole === 'admin' || currentRole === 'teacher') {
+        if (customArtistGroup) customArtistGroup.classList.remove('hidden');
+        if (uploadClass) uploadClass.value = '';
+        if (customArtistInput) customArtistInput.value = '';
+        if (plateArtist) plateArtist.textContent = '— Họa sĩ học sinh —';
+    } else {
+        if (customArtistGroup) customArtistGroup.classList.add('hidden');
+        if (uploadClass && currentUserObj && currentUserObj.className) {
+            uploadClass.value = currentUserObj.className;
+        }
+        if (plateArtist) plateArtist.textContent = `— Họa sĩ: ${currentUser || 'Học sinh'} —`;
     }
-    if (plateArtist) plateArtist.textContent = `— Họa sĩ: ${currentUser || 'Học sinh'} —`;
 }
 
 function openAuthModal(defaultRole = 'student', defaultTab = 'login') {
@@ -1466,6 +1477,7 @@ function resetSystemToDefault() {
 // 🏛️ THEMES, SEARCH & GALLERY RENDERING
 // ========================================================
 function handleThemeTab(themeName) {
+    galleryVisibleLimit = 24;
     currentThemeTab = themeName;
     document.querySelectorAll('.theme-tab-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.theme === themeName);
@@ -1491,25 +1503,36 @@ function populateClassFilter() {
 }
 
 function handleSearch(val) {
+    galleryVisibleLimit = 24;
     searchQuery = val.trim().toLowerCase();
     renderGallery();
 }
 
 function handleClassFilter(val) {
+    galleryVisibleLimit = 24;
     currentClassFilter = val;
     renderGallery();
 }
 
 function handleMediumFilter(val) {
+    galleryVisibleLimit = 24;
     currentMediumFilter = val;
     renderGallery();
 }
 
 function filterArtworks(filterType) {
+    galleryVisibleLimit = 24;
     currentFilter = filterType;
     document.querySelectorAll('.filter-pills .filter-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.filter === filterType);
     });
+    renderGallery();
+}
+
+let galleryVisibleLimit = 24;
+
+function loadMoreArtworks() {
+    galleryVisibleLimit += 24;
     renderGallery();
 }
 
@@ -1565,13 +1588,28 @@ function renderGallery() {
             break;
     }
 
+    const loadMoreWrap = document.getElementById('gallery-load-more-wrap');
+    const remainingCountEl = document.getElementById('remaining-artworks-count');
+
     if (artworks.length === 0) {
         wall.classList.add('hidden');
         emptyState.classList.remove('hidden');
+        if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
     } else {
         wall.classList.remove('hidden');
         emptyState.classList.add('hidden');
-        wall.innerHTML = artworks.map((art, index) => createArtworkCardHTML(art, index)).join('');
+        const visibleArtworks = artworks.slice(0, galleryVisibleLimit);
+        wall.innerHTML = visibleArtworks.map((art, index) => createArtworkCardHTML(art, index)).join('');
+
+        const remaining = artworks.length - visibleArtworks.length;
+        if (loadMoreWrap) {
+            if (remaining > 0) {
+                loadMoreWrap.classList.remove('hidden');
+                if (remainingCountEl) remainingCountEl.textContent = remaining;
+            } else {
+                loadMoreWrap.classList.add('hidden');
+            }
+        }
     }
 
     updateMuseumStats();
@@ -1592,7 +1630,7 @@ function createArtworkCardHTML(art, index) {
     const matClass = art.mat || 'mat-cream';
 
     return `
-    <div class="artwork-card" onclick="openArtworkDetail('${art.id}')" style="animation-delay: ${index * 0.08}s">
+    <div class="artwork-card" onclick="openArtworkDetail('${art.id}')" style="animation-delay: ${Math.min(index, 12) * 0.05}s">
         ${gradeBadgeHTML}
         ${likePill}
         <div class="artwork-frame ${frameClass}">
@@ -1861,6 +1899,8 @@ function resetUploadForm() {
     document.getElementById('upload-palette-box').classList.add('hidden');
 
     document.getElementById('artwork-title').value = '';
+    const customArtistEl = document.getElementById('artwork-artist-name');
+    if (customArtistEl) customArtistEl.value = '';
     document.getElementById('artwork-desc').value = '';
     document.getElementById('artwork-medium').value = '';
     document.getElementById('artwork-class').value = '';
@@ -1874,7 +1914,7 @@ function resetUploadForm() {
     document.getElementById('plate-sub').textContent = 'Chất liệu • Năm 2026';
 }
 
-function submitArtwork() {
+async function submitArtwork() {
     if (currentRole === 'guest') {
         showToast('⚠️', 'Vui lòng đăng nhập hoặc đăng ký tài khoản Học Sinh để đăng tranh!');
         openAuthModal('student');
@@ -1909,11 +1949,47 @@ function submitArtwork() {
 
     const theme = document.getElementById('artwork-theme').value || 'Tự Do Sáng Tạo';
     const desc = document.getElementById('artwork-desc').value.trim();
-    const artistName = currentUser || 'Học sinh';
+    let artistName = currentUser || 'Học sinh';
+    let artworkUserId = currentUserId || ('usr_' + Date.now());
+
+    if (currentRole === 'admin' || currentRole === 'teacher') {
+        const customNameInput = document.getElementById('artwork-artist-name');
+        const customName = customNameInput ? customNameInput.value.trim() : '';
+        if (!customName) {
+            showToast('⚠️', 'Vui lòng nhập Tên Học Sinh / Tác Giả cho bức tranh này!');
+            if (customNameInput) customNameInput.focus();
+            return;
+        }
+        artistName = customName;
+        artworkUserId = 'manual_' + Date.now();
+    }
+
+    const submitBtn = document.getElementById('btn-submit');
+    const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '⏳ Đang tải ảnh lên Đám mây...';
+    }
+
+    let finalImageUrl = uploadedImageData;
+    let finalSketchUrl = uploadedSketchData;
+    try {
+        finalImageUrl = await uploadImageToCloudinary(uploadedImageData);
+        if (uploadedSketchData) {
+            finalSketchUrl = await uploadImageToCloudinary(uploadedSketchData);
+        }
+    } catch (uploadErr) {
+        console.warn('Cloudinary fallback to compressed base64:', uploadErr);
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = origBtnHtml;
+        }
+    }
 
     const newArtwork = {
         id: generateId(),
-        userId: currentUserId || ('usr_' + Date.now()),
+        userId: artworkUserId,
         title: title,
         description: desc || 'Tác phẩm mỹ thuật sáng tác bởi học sinh.',
         medium: medium,
@@ -1922,8 +1998,8 @@ function submitArtwork() {
         artist: artistName,
         frame: selectedFrame,
         mat: selectedMat,
-        imageData: uploadedImageData,
-        sketchData: uploadedSketchData,
+        imageData: finalImageUrl,
+        sketchData: finalSketchUrl,
         palette: currentExtractedPalette || {
             colors: ['#d4af37', '#e74c3c', '#3498db', '#2ecc71', '#9b59b6'],
             harmony: 'Hòa Sắc Tự Nhiên'
@@ -2977,6 +3053,7 @@ document.addEventListener('DOMContentLoaded', () => {
             else if (artModal && !artModal.classList.contains('hidden')) closeArtworkModal();
             else if (mpModal && !mpModal.classList.contains('hidden')) closeMasterpieceModal();
             else if (document.getElementById('masterpiece-edit-modal') && !document.getElementById('masterpiece-edit-modal').classList.contains('hidden')) closeMasterpieceEditModal();
+            else if (document.getElementById('bulk-upload-modal') && !document.getElementById('bulk-upload-modal').classList.contains('hidden')) closeBulkUploadModal();
         }
     });
 
@@ -4337,6 +4414,18 @@ function initFirebaseRealtimeSync() {
             }
         });
 
+        // 5. Listen for Shared Cloudinary Config from Cloud
+        firebaseDb.ref('settings/cloudinary').on('value', (snapshot) => {
+            const cfg = snapshot.val();
+            if (cfg && cfg.cloudName && cfg.uploadPreset) {
+                localStorage.setItem('art_museum_cloudinary_config', JSON.stringify(cfg));
+                updateCloudinaryStatusUI();
+            } else if (cfg === null) {
+                // Only clear if explicitly removed
+                updateCloudinaryStatusUI();
+            }
+        });
+
         // 3. Listen for Realtime Themes from Cloud
         firebaseDb.ref('themes').on('value', (snapshot) => {
             const data = snapshot.val();
@@ -4378,6 +4467,7 @@ function updateCloudStatusUI(connected) {
 // Render Admin Cloud Tab
 function renderAdminCloudTab() {
     updateCloudStatusUI(isFirebaseConnected);
+    updateCloudinaryStatusUI();
     const input = document.getElementById('firebase-config-input');
     if (input) {
         const saved = localStorage.getItem('art_museum_firebase_config');
@@ -4685,7 +4775,7 @@ function handleMasterpieceFileUpload(e) {
 }
 
 // Handle Form Submission for Add / Edit
-function handleSaveMasterpiece(e) {
+async function handleSaveMasterpiece(e) {
     e.preventDefault();
     if (!canManageMasterpieces()) {
         showToast('⚠️', 'Bạn không có quyền thực hiện thao tác này!');
@@ -4725,6 +4815,12 @@ function handleSaveMasterpiece(e) {
         palette.push({ name: 'Màu ' + i, hex: hex });
     }
 
+    let finalMpImage = editingMasterpieceImageData;
+    if (finalMpImage && finalMpImage.startsWith('data:image/') && !finalMpImage.startsWith('data:image/svg')) {
+        showToast('⏳', 'Đang tải ảnh kiệt tác lên Đám mây CDN...');
+        finalMpImage = await uploadImageToCloudinary(finalMpImage);
+    }
+
     const list = getMasterpieces();
 
     if (editId) {
@@ -4746,7 +4842,7 @@ function handleSaveMasterpiece(e) {
             list[idx].technique = tech;
             list[idx].challenge = challenge;
             list[idx].audioScript = audio;
-            list[idx].imageData = editingMasterpieceImageData;
+            list[idx].imageData = finalMpImage;
 
             saveMasterpieces(list);
 
@@ -4781,7 +4877,7 @@ function handleSaveMasterpiece(e) {
             technique: tech,
             challenge: challenge,
             audioScript: audio,
-            imageData: editingMasterpieceImageData,
+            imageData: finalMpImage,
             createdAt: Date.now()
         };
 
@@ -4898,5 +4994,393 @@ async function manualSyncWithCloud() {
     } catch (err) {
         console.error('Manual sync error:', err);
         showToast('❌', 'Lỗi đồng bộ: ' + (err.message || 'Không rõ nguyên nhân'));
+    }
+}
+
+
+// ==========================================================================
+// 🖼️ CLOUDINARY CDN IMAGE STORAGE MODULE (LƯU TRỮ 200 – 1.000+ TRANH SIÊU NHẸ)
+// ==========================================================================
+const CLOUDINARY_STORAGE_KEY = 'art_museum_cloudinary_config';
+
+function getCloudinaryConfig() {
+    try {
+        const raw = localStorage.getItem(CLOUDINARY_STORAGE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.cloudName && parsed.uploadPreset) {
+                return parsed;
+            }
+        }
+    } catch (e) {}
+    return null;
+}
+
+function updateCloudinaryStatusUI() {
+    const cfg = getCloudinaryConfig();
+    const badge = document.getElementById('cloudinary-status-badge');
+    const text = document.getElementById('cloudinary-status-text');
+    const nameInput = document.getElementById('cloudinary-cloud-name');
+    const presetInput = document.getElementById('cloudinary-upload-preset');
+
+    if (cfg && cfg.cloudName && cfg.uploadPreset) {
+        if (badge) badge.className = 'cloud-status-pill online';
+        if (text) text.textContent = '✅ Đã kết nối Cloudinary (' + cfg.cloudName + ')';
+        if (nameInput && !nameInput.value) nameInput.value = cfg.cloudName;
+        if (presetInput && !presetInput.value) presetInput.value = cfg.uploadPreset;
+    } else {
+        if (badge) badge.className = 'cloud-status-pill offline';
+        if (text) text.textContent = 'Chưa cấu hình (Đang lưu Base64)';
+    }
+}
+
+function saveCloudinaryConfig() {
+    const cloudName = (document.getElementById('cloudinary-cloud-name')?.value || '').trim();
+    const uploadPreset = (document.getElementById('cloudinary-upload-preset')?.value || '').trim();
+
+    if (!cloudName || !uploadPreset) {
+        showToast('⚠️', 'Vui lòng nhập đầy đủ Cloud Name và Upload Preset!');
+        return;
+    }
+
+    const cfg = { cloudName, uploadPreset };
+    localStorage.setItem(CLOUDINARY_STORAGE_KEY, JSON.stringify(cfg));
+    updateCloudinaryStatusUI();
+
+    if (typeof firebaseDb !== 'undefined' && firebaseDb) {
+        firebaseDb.ref('settings/cloudinary').set(cfg)
+            .then(() => {
+                showToast('🎉', 'Đã lưu Cloudinary và đồng bộ cấu hình cho toàn bộ máy học sinh & giáo viên!');
+            })
+            .catch(err => {
+                console.warn('Could not sync cloudinary config to Firebase:', err);
+                showToast('✅', 'Đã lưu cấu hình Cloudinary trên máy này!');
+            });
+    } else {
+        showToast('✅', 'Đã lưu cấu hình Cloudinary trên máy này!');
+    }
+}
+
+function clearCloudinaryConfig() {
+    localStorage.removeItem(CLOUDINARY_STORAGE_KEY);
+    const nameInput = document.getElementById('cloudinary-cloud-name');
+    const presetInput = document.getElementById('cloudinary-upload-preset');
+    if (nameInput) nameInput.value = '';
+    if (presetInput) presetInput.value = '';
+    updateCloudinaryStatusUI();
+
+    if (typeof firebaseDb !== 'undefined' && firebaseDb) {
+        firebaseDb.ref('settings/cloudinary').remove().catch(() => {});
+    }
+    showToast('🔌', 'Đã tắt kết nối Cloudinary. Hệ thống quay về lưu ảnh dạng nén.');
+}
+
+async function uploadImageToCloudinary(dataUrl) {
+    if (!dataUrl || typeof dataUrl !== 'string') return dataUrl;
+    if (dataUrl.startsWith('http://') || dataUrl.startsWith('https://')) return dataUrl;
+    if (dataUrl.startsWith('data:image/svg')) return dataUrl;
+
+    const cfg = getCloudinaryConfig();
+    if (!cfg || !cfg.cloudName || !cfg.uploadPreset) {
+        return dataUrl; // Fallback gracefully if not configured
+    }
+
+    try {
+        const formData = new FormData();
+        formData.append('file', dataUrl);
+        formData.append('upload_preset', cfg.uploadPreset);
+        formData.append('folder', 'baotang-dinh-thanh-khang');
+
+        const res = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/upload`, {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!res.ok) {
+            const errText = await res.text();
+            console.warn('Cloudinary HTTP error:', res.status, errText);
+            return dataUrl;
+        }
+
+        const data = await res.json();
+        if (data && data.secure_url) {
+            // Add auto format & quality optimization for fast mobile loading
+            return data.secure_url.replace('/upload/', '/upload/f_auto,q_auto/');
+        }
+    } catch (err) {
+        console.warn('Cloudinary upload failed, using base64 fallback:', err);
+    }
+
+    return dataUrl;
+}
+
+async function migrateBase64ArtworksToCloudinary() {
+    const cfg = getCloudinaryConfig();
+    if (!cfg || !cfg.cloudName || !cfg.uploadPreset) {
+        showToast('⚠️', 'Vui lòng nhập và Lưu cấu hình Cloudinary trước khi chuyển đổi ảnh cũ!');
+        return;
+    }
+
+    if (!firebaseDb) {
+        showToast('⚠️', 'Chưa kết nối được Firebase Realtime Database!');
+        return;
+    }
+
+    const artworks = getArtworks();
+    const targets = artworks.filter(a =>
+        a && a.id && (
+            (a.imageData && a.imageData.startsWith('data:image/') && !a.imageData.startsWith('data:image/svg')) ||
+            (a.sketchData && a.sketchData.startsWith('data:image/') && !a.sketchData.startsWith('data:image/svg'))
+        )
+    );
+
+    if (targets.length === 0) {
+        showToast('✨', 'Tuyệt vời! Tất cả tranh hiện có đều đã sử dụng đường link siêu nhẹ rồi.');
+        return;
+    }
+
+    const btn = document.getElementById('btn-migrate-cloudinary');
+    const origText = btn ? btn.innerHTML : '';
+    if (btn) btn.disabled = true;
+
+    let migratedCount = 0;
+    try {
+        for (let i = 0; i < targets.length; i++) {
+            const art = targets[i];
+            if (btn) btn.innerHTML = `⏳ Đang chuyển đổi ${i + 1}/${targets.length} tranh...`;
+
+            const updates = {};
+            if (art.imageData && art.imageData.startsWith('data:image/') && !art.imageData.startsWith('data:image/svg')) {
+                const newUrl = await uploadImageToCloudinary(art.imageData);
+                if (newUrl && newUrl.startsWith('https://')) {
+                    art.imageData = newUrl;
+                    updates.imageData = newUrl;
+                }
+            }
+            if (art.sketchData && art.sketchData.startsWith('data:image/') && !art.sketchData.startsWith('data:image/svg')) {
+                const newSketchUrl = await uploadImageToCloudinary(art.sketchData);
+                if (newSketchUrl && newSketchUrl.startsWith('https://')) {
+                    art.sketchData = newSketchUrl;
+                    updates.sketchData = newSketchUrl;
+                }
+            }
+
+            if (Object.keys(updates).length > 0) {
+                await firebaseDb.ref('artworks/' + art.id).update(updates);
+                migratedCount++;
+            }
+        }
+
+        saveArtworks(artworks, true);
+        renderGallery();
+        showToast('🎉', `Đã chuyển thành công ${migratedCount}/${targets.length} bức tranh sang link Cloudinary siêu nhẹ!`);
+    } catch (err) {
+        console.error('Migration error:', err);
+        showToast('❌', 'Có lỗi khi chuyển đổi: ' + (err.message || 'Vui lòng kiểm tra lại Upload Preset (Unsigned).'));
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origText;
+        }
+    }
+}
+
+
+// ==========================================================================
+// 📦 ADMIN & TEACHER BULK UPLOAD MODULE (ĐĂNG HÀNG LOẠT KHÔNG CẦN TÀI KHOẢN)
+// ==========================================================================
+let bulkUploadQueue = [];
+
+function updateUploadArtistPreview(val) {
+    const plateArtist = document.getElementById('plate-artist');
+    if (plateArtist) {
+        const clean = (val || '').trim();
+        plateArtist.textContent = clean ? `— Họa sĩ: ${clean} —` : '— Họa sĩ học sinh —';
+    }
+}
+
+function openBulkUploadModal() {
+    if (currentRole !== 'admin' && currentRole !== 'teacher') {
+        showToast('🔒', 'Chỉ Quản Trị Viên hoặc Giáo Viên mới có quyền đăng hàng loạt!');
+        return;
+    }
+    const modal = document.getElementById('bulk-upload-modal');
+    if (modal) {
+        modal.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    }
+}
+
+function closeBulkUploadModal() {
+    const modal = document.getElementById('bulk-upload-modal');
+    if (modal) modal.classList.add('hidden');
+    document.body.style.overflow = '';
+}
+
+function compressFileAsync(file) {
+    return new Promise((resolve) => {
+        compressAndLoadImage(file, (dataUrl) => resolve(dataUrl));
+    });
+}
+
+async function handleBulkFilesSelected(e) {
+    const files = Array.from(e.target.files || []).filter(f => f.type && f.type.startsWith('image/'));
+    if (files.length === 0) return;
+
+    const countEl = document.getElementById('bulk-files-count');
+    if (countEl) countEl.textContent = `⏳ Đang xử lý ${files.length} ảnh...`;
+
+    const defaultClass = (document.getElementById('bulk-default-class')?.value || '').trim();
+
+    for (const file of files) {
+        const compressed = await compressFileAsync(file);
+        const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        bulkUploadQueue.push({
+            id: 'blk_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+            imageData: compressed,
+            title: baseName || 'Tác phẩm mỹ thuật',
+            artist: '',
+            className: defaultClass
+        });
+    }
+
+    e.target.value = '';
+    renderBulkItemsList();
+}
+
+function renderBulkItemsList() {
+    const container = document.getElementById('bulk-items-container');
+    const countEl = document.getElementById('bulk-files-count');
+    if (!container) return;
+
+    if (countEl) {
+        countEl.textContent = bulkUploadQueue.length > 0
+            ? `Đã chọn ${bulkUploadQueue.length} bức tranh sẵn sàng đăng`
+            : 'Chưa chọn ảnh nào';
+    }
+
+    if (bulkUploadQueue.length === 0) {
+        container.innerHTML = `
+            <div style="text-align: center; padding: 36px 16px; color: #64748b; border: 1px dashed rgba(255,255,255,0.15); border-radius: 12px;">
+                Bấm nút <strong>"📷 Chọn Nhiều Ảnh Tranh Từ Máy Tính"</strong> ở trên để thêm cùng lúc nhiều bức tranh.
+            </div>`;
+        return;
+    }
+
+    container.innerHTML = bulkUploadQueue.map((item, idx) => `
+        <div style="display: grid; grid-template-columns: 72px 1.3fr 1.2fr 0.7fr 36px; gap: 10px; align-items: center; background: rgba(255,255,255,0.04); border: 1px solid rgba(212,175,55,0.22); border-radius: 10px; padding: 8px 10px;">
+            <img src="${item.imageData}" alt="thumb" style="width: 72px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2);">
+            <input type="text" value="${escapeHtml(item.title)}" placeholder="Tên tác phẩm *" oninput="updateBulkItemField(${idx}, 'title', this.value)" style="background: rgba(0,0,0,0.45); border: 1px solid rgba(212,175,55,0.3); border-radius: 6px; color: #fff; padding: 7px 10px; font-size: 0.84rem; width: 100%;">
+            <input type="text" value="${escapeHtml(item.artist)}" placeholder="Tên học sinh *" oninput="updateBulkItemField(${idx}, 'artist', this.value)" style="background: rgba(0,0,0,0.45); border: 1px solid rgba(56,189,248,0.4); border-radius: 6px; color: #fff; padding: 7px 10px; font-size: 0.84rem; width: 100%;">
+            <input type="text" value="${escapeHtml(item.className)}" placeholder="Lớp *" oninput="updateBulkItemField(${idx}, 'className', this.value)" style="background: rgba(0,0,0,0.45); border: 1px solid rgba(52,211,153,0.4); border-radius: 6px; color: #fff; padding: 7px 10px; font-size: 0.84rem; width: 100%;">
+            <button type="button" onclick="removeBulkItem(${idx})" title="Bỏ ảnh này" style="background: rgba(239,68,68,0.2); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; border-radius: 6px; height: 34px; cursor: pointer;">✕</button>
+        </div>
+    `).join('');
+}
+
+function updateBulkItemField(index, field, val) {
+    if (bulkUploadQueue[index]) {
+        bulkUploadQueue[index][field] = val;
+    }
+}
+
+function removeBulkItem(index) {
+    bulkUploadQueue.splice(index, 1);
+    renderBulkItemsList();
+}
+
+function applyBulkDefaultClass() {
+    const cls = (document.getElementById('bulk-default-class')?.value || '').trim();
+    if (!cls) {
+        showToast('⚠️', 'Vui lòng nhập tên Lớp vào ô bên cạnh trước khi bấm Áp dụng!');
+        return;
+    }
+    bulkUploadQueue.forEach(item => { item.className = cls; });
+    renderBulkItemsList();
+    showToast('✅', `Đã điền lớp "${cls}" cho toàn bộ ${bulkUploadQueue.length} bức tranh!`);
+}
+
+async function submitBulkArtworks() {
+    if (bulkUploadQueue.length === 0) {
+        showToast('⚠️', 'Vui lòng chọn ít nhất 1 bức ảnh tranh!');
+        return;
+    }
+
+    for (let i = 0; i < bulkUploadQueue.length; i++) {
+        const it = bulkUploadQueue[i];
+        if (!it.title.trim() || !it.artist.trim() || !it.className.trim()) {
+            showToast('⚠️', `Dòng thứ ${i + 1} còn thiếu Tên tác phẩm, Tên học sinh hoặc Lớp!`);
+            return;
+        }
+    }
+
+    const theme = document.getElementById('bulk-default-theme')?.value || 'Tự Do Sáng Tạo';
+    const medium = document.getElementById('bulk-default-medium')?.value || 'Màu sáp / Sáp dầu';
+    const frame = document.getElementById('bulk-default-frame')?.value || 'classic-gold';
+
+    const btn = document.getElementById('btn-submit-bulk');
+    const progressEl = document.getElementById('bulk-progress-text');
+    if (btn) btn.disabled = true;
+
+    const artworks = getArtworks();
+    let successCount = 0;
+
+    try {
+        for (let i = 0; i < bulkUploadQueue.length; i++) {
+            const item = bulkUploadQueue[i];
+            if (progressEl) progressEl.textContent = `⏳ Đang tải lên ${i + 1}/${bulkUploadQueue.length}: "${item.title.trim()}"...`;
+
+            let finalImg = item.imageData;
+            try {
+                finalImg = await uploadImageToCloudinary(item.imageData);
+            } catch (e) {}
+
+            const newArt = {
+                id: generateId() + '_' + i,
+                userId: 'manual_' + Date.now() + '_' + i,
+                title: item.title.trim(),
+                description: 'Tác phẩm mỹ thuật của học sinh ' + item.artist.trim() + ' (Lớp ' + item.className.trim() + ').',
+                medium: medium,
+                theme: theme,
+                className: item.className.trim(),
+                artist: item.artist.trim(),
+                frame: frame,
+                mat: 'mat-cream',
+                imageData: finalImg,
+                sketchData: null,
+                palette: { colors: ['#d4af37', '#e74c3c', '#3498db', '#2ecc71', '#9b59b6'], harmony: 'Hòa Sắc Tự Nhiên' },
+                timestamp: Date.now() + i,
+                grade: null,
+                teacherName: null,
+                comment: null,
+                suggestion: null,
+                rubric: null,
+                badges: [],
+                likes: 1,
+                comments: []
+            };
+
+            artworks.unshift(newArt);
+            if (typeof firebaseDb !== 'undefined' && firebaseDb) {
+                await firebaseDb.ref('artworks/' + newArt.id).set(newArt);
+            }
+            successCount++;
+        }
+
+        saveArtworks(artworks, true);
+        bulkUploadQueue = [];
+        renderBulkItemsList();
+        if (progressEl) progressEl.textContent = '';
+        closeBulkUploadModal();
+        populateClassFilter();
+        renderGallery();
+        updateMuseumStats();
+        if (typeof renderAdminArtworks === 'function') renderAdminArtworks();
+        showToast('🎉', `Thành công! Đã đăng hàng loạt ${successCount} tác phẩm học sinh lên Bảo Tàng!`);
+    } catch (err) {
+        console.error('Bulk upload error:', err);
+        showToast('❌', 'Lỗi khi đăng hàng loạt: ' + (err.message || 'Vui lòng thử lại'));
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }

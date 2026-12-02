@@ -270,6 +270,11 @@
             <div class="museum-wall" id="gallery-wall">
                 <!-- Artworks rendered here -->
             </div>
+            <div id="gallery-load-more-wrap" class="hidden" style="text-align: center; margin: 32px 0 12px; position: relative; z-index: 5;">
+                <button type="button" class="btn-primary" id="btn-load-more-artworks" onclick="loadMoreArtworks()" style="padding: 12px 32px; font-size: 0.98rem;">
+                    🖼️ Xem Thêm Tác Phẩm (<span id="remaining-artworks-count">0</span>)
+                </button>
+            </div>
             <div class="museum-floor"></div>
         </div>
 
@@ -386,6 +391,22 @@
                 <div class="upload-form-fields">
                     <div class="form-card">
                         <h3 class="form-section-heading">📝 Thông Tin Bức Họa</h3>
+
+                        <!-- Admin & Teacher: Nhập trực tiếp tên học sinh không cần tạo tài khoản -->
+                        <div id="upload-custom-artist-group" class="hidden" style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px; padding: 14px 16px; margin-bottom: 18px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+                                <span style="color: #6ee7b7; font-size: 0.85rem; font-weight: 700;">👑 Chế Độ Đăng Hộ Học Sinh (Không Cần Tài Khoản)</span>
+                                <button type="button" class="btn-primary" onclick="openBulkUploadModal()" style="background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; padding: 6px 14px; font-size: 0.82rem;">
+                                    📦 Đăng Hàng Loạt Nhiều Tranh
+                                </button>
+                            </div>
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="artwork-artist-name">
+                                    <span class="label-icon">👨‍🎓</span> Tên Học Sinh / Tác Giả <span class="req">*</span>
+                                </label>
+                                <input type="text" id="artwork-artist-name" placeholder="Nhập họ tên học sinh (ví dụ: Đinh Văn An)..." maxlength="80" oninput="updateUploadArtistPreview(this.value)">
+                            </div>
+                        </div>
                         
                         <div class="form-group">
                             <label for="artwork-title">
@@ -662,6 +683,9 @@
                         <input type="text" id="admin-search-artworks" placeholder="Tìm tranh theo tên tác phẩm, tác giả, lớp..." oninput="handleAdminArtworkSearch(this.value)">
                     </div>
                     <div class="filter-group">
+                        <button type="button" id="admin-btn-bulk-upload" class="btn-primary" onclick="openBulkUploadModal()" style="background: linear-gradient(135deg, #10b981, #059669); border-color: #34d399; padding: 9px 16px; font-size: 0.88rem; white-space: nowrap;">
+                            📦 Đăng Hàng Loạt Tranh Học Sinh
+                        </button>
                         <select id="admin-filter-art-status" class="filter-select" onchange="handleAdminArtworkFilter(this.value)">
                             <option value="all">Tất cả trạng thái</option>
                             <option value="graded">Đã chấm điểm</option>
@@ -781,6 +805,58 @@
                         <p style="font-size: 0.78rem; color: #9aa3b5; margin-top: 12px; margin-bottom: 0;">
                             💡 Dữ liệu được bảo mật trên máy chủ Google Cloud của nhà trường và miễn phí 100% vĩnh viễn.
                         </p>
+                    </div>
+                </div>
+
+                <!-- Cloudinary CDN Image Storage Card (Cho phép lưu 200 - 1000+ tranh mượt mà) -->
+                <div class="backup-cards-grid" style="grid-template-columns: 1fr 1fr; margin-bottom: 25px;">
+                    <div class="backup-card" style="border-color: rgba(16, 185, 129, 0.45); background: linear-gradient(135deg, rgba(12, 34, 28, 0.92), rgba(8, 20, 16, 0.96)); text-align: left;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <div class="backup-icon" style="margin: 0;">🖼️</div>
+                            <span id="cloudinary-status-badge" class="cloud-status-pill offline">
+                                <span class="status-dot"></span>
+                                <span id="cloudinary-status-text">Chưa kết nối Cloudinary</span>
+                            </span>
+                        </div>
+                        <h3 style="color: #34d399;">Kho Lưu Trữ Ảnh Cloudinary (200 – 1.000+ Tranh)</h3>
+                        <p>Tách ảnh ra khỏi Firebase để trang web tải siêu nhanh dưới 1 giây và không bao giờ hết băng thông miễn phí (miễn phí 25 GB/tháng).</p>
+
+                        <div style="display: flex; flex-direction: column; gap: 10px; margin: 12px 0;">
+                            <div>
+                                <label style="font-size: 0.8rem; color: #a7f3d0; font-weight: 600;">Cloud Name (Tên đám mây):</label>
+                                <input type="text" id="cloudinary-cloud-name" placeholder="Ví dụ: dxyz123abc" style="width: 100%; background: rgba(0,0,0,0.45); border: 1px solid rgba(52,211,153,0.35); border-radius: 6px; color: #fff; padding: 8px 12px; font-size: 0.88rem; margin-top: 4px;">
+                            </div>
+                            <div>
+                                <label style="font-size: 0.8rem; color: #a7f3d0; font-weight: 600;">Upload Preset (Chế độ Unsigned):</label>
+                                <input type="text" id="cloudinary-upload-preset" placeholder="Ví dụ: baotang_unsigned" style="width: 100%; background: rgba(0,0,0,0.45); border: 1px solid rgba(52,211,153,0.35); border-radius: 6px; color: #fff; padding: 8px 12px; font-size: 0.88rem; margin-top: 4px;">
+                            </div>
+                        </div>
+
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px;">
+                            <button type="button" class="btn-primary" style="background: linear-gradient(135deg, #10b981, #059669); border-color: #34d399;" onclick="saveCloudinaryConfig()">
+                                💾 Lưu &amp; Đồng Bộ Cho Toàn Trường
+                            </button>
+                            <button type="button" class="btn-secondary" onclick="clearCloudinaryConfig()">
+                                🔌 Tắt Cloudinary
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="backup-card" style="border-color: rgba(168, 85, 247, 0.4); background: linear-gradient(135deg, rgba(28, 18, 42, 0.92), rgba(16, 10, 26, 0.96)); text-align: left;">
+                        <div class="backup-icon">🪄</div>
+                        <h3 style="color: #c084fc;">Chuyển Ảnh Cũ Sang Link Siêu Nhẹ</h3>
+                        <p>Sau khi lưu cấu hình Cloudinary, bấm nút dưới đây để tự động chuyển toàn bộ ảnh cũ đang lưu nặng trong Firebase thành đường link CDN siêu nhẹ (giảm dung lượng Firebase xuống ~98%).</p>
+
+                        <button type="button" class="btn-primary" id="btn-migrate-cloudinary" style="width: 100%; margin-top: 14px; padding: 13px 18px; background: linear-gradient(135deg, #9333ea, #7e22ce); border-color: #c084fc;" onclick="migrateBase64ArtworksToCloudinary()">
+                            🪄 Chuyển Toàn Bộ Ảnh Cũ Sang Cloudinary
+                        </button>
+
+                        <div style="margin-top: 14px; font-size: 0.8rem; color: #cbd5e1; line-height: 1.6; background: rgba(0,0,0,0.3); padding: 10px 12px; border-radius: 8px;">
+                            <strong>📖 3 bước lấy Cloudinary miễn phí:</strong><br>
+                            1. Đăng ký miễn phí tại <a href="https://cloudinary.com/users/register_free" target="_blank" style="color: #38bdf8;">cloudinary.com</a> &rarr; lấy <strong>Cloud Name</strong> ở trang chủ Dashboard.<br>
+                            2. Vào ⚙️ <strong>Settings</strong> &rarr; <strong>Upload</strong> &rarr; <strong>Upload presets</strong> &rarr; bấm <em>Add upload preset</em>.<br>
+                            3. Chọn <strong>Signing Mode: Unsigned</strong> &rarr; bấm Save &rarr; copy tên Preset dán vào ô bên cạnh!
+                        </div>
                     </div>
                 </div>
 
@@ -1764,6 +1840,91 @@
             </form>
         </div>
     </div>
+    
+    <!-- ==================== ADMIN BULK UPLOAD MODAL ==================== -->
+    <div id="bulk-upload-modal" class="modal hidden">
+        <div class="modal-backdrop" onclick="closeBulkUploadModal()"></div>
+        <div class="modal-content" style="max-width: 960px; width: 95%; max-height: 90vh; overflow-y: auto; background: linear-gradient(135deg, #131722 0%, #0c0e15 100%); border: 2px solid #38bdf8; border-radius: 20px; padding: 28px 26px; box-shadow: 0 25px 60px rgba(0,0,0,0.85);">
+            <button class="modal-close" onclick="closeBulkUploadModal()" title="Đóng (ESC)">✕</button>
+
+            <div style="text-align: center; margin-bottom: 20px;">
+                <div style="font-size: 2.2rem; margin-bottom: 6px;">📦</div>
+                <h2 style="color: #38bdf8; font-family: 'Playfair Display', serif; font-size: 1.55rem; margin-bottom: 4px;">Đăng Hàng Loạt Tranh Học Sinh (Không Cần Tạo Tài Khoản)</h2>
+                <p style="color: #94a3b8; font-size: 0.86rem;">Chọn nhiều ảnh tranh cùng lúc, điền nhanh Tên học sinh &amp; Lớp rồi bấm Đăng Toàn Bộ</p>
+            </div>
+
+            <!-- Step 1: Select Multiple Files & Defaults -->
+            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(56,189,248,0.25); border-radius: 14px; padding: 16px; margin-bottom: 18px;">
+                <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 14px;">
+                    <input type="file" id="bulk-files-input" multiple accept="image/*" style="display: none;" onchange="handleBulkFilesSelected(event)">
+                    <button type="button" class="btn-primary" onclick="document.getElementById('bulk-files-input').click()" style="background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; padding: 10px 20px;">
+                        📷 Chọn Nhiều Ảnh Tranh Từ Máy Tính
+                    </button>
+                    <span id="bulk-files-count" style="color: #cbd5e1; font-size: 0.9rem; font-weight: 600;">Chưa chọn ảnh nào</span>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end;">
+                    <div>
+                        <label style="font-size: 0.78rem; color: #d4af37; font-weight: 600; display: block; margin-bottom: 4px;">Chuyên đề mặc định:</label>
+                        <select id="bulk-default-theme" style="width: 100%; background: #161c2b; border: 1px solid rgba(212,175,55,0.3); border-radius: 6px; color: #fff; padding: 8px 10px; font-size: 0.84rem;">
+                            <option value="Nét Đẹp Quê Hương">🌾 Nét Đẹp Quê Hương</option>
+                            <option value="Thầy Cô & Mái Trường">🏫 Thầy Cô &amp; Mái Trường</option>
+                            <option value="Bảo Vệ Môi Trường">🌿 Trái Đất Xanh</option>
+                            <option value="Ước Mơ & Tương Lai">🚀 Ước Mơ &amp; Tương Lai</option>
+                            <option value="Tự Do Sáng Tạo" selected>✨ Tự Do Sáng Tạo</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size: 0.78rem; color: #d4af37; font-weight: 600; display: block; margin-bottom: 4px;">Chất liệu mặc định:</label>
+                        <select id="bulk-default-medium" style="width: 100%; background: #161c2b; border: 1px solid rgba(212,175,55,0.3); border-radius: 6px; color: #fff; padding: 8px 10px; font-size: 0.84rem;">
+                            <option value="Màu sáp / Sáp dầu" selected>🖍️ Màu sáp / Sáp dầu</option>
+                            <option value="Màu nước">🎨 Màu nước</option>
+                            <option value="Sơn dầu">🖌️ Sơn dầu</option>
+                            <option value="Acrylic">🎨 Acrylic</option>
+                            <option value="Bút chì / Ký họa">✏️ Bút chì / Ký họa chì</option>
+                            <option value="Bút dạ màu / Marker">🖊️ Bút dạ màu / Marker</option>
+                            <option value="Xé dán / Thủ công">✂️ Xé dán / Thủ công</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size: 0.78rem; color: #d4af37; font-weight: 600; display: block; margin-bottom: 4px;">Khung viền mặc định:</label>
+                        <select id="bulk-default-frame" style="width: 100%; background: #161c2b; border: 1px solid rgba(212,175,55,0.3); border-radius: 6px; color: #fff; padding: 8px 10px; font-size: 0.84rem;">
+                            <option value="classic-gold" selected>Vàng Cổ Điển</option>
+                            <option value="dark-wood">Gỗ Óc Chó</option>
+                            <option value="modern-black">Đen Hiện Đại</option>
+                            <option value="ornate-baroque">Hoàng Gia</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size: 0.78rem; color: #d4af37; font-weight: 600; display: block; margin-bottom: 4px;">Điền nhanh Lớp chung:</label>
+                        <div style="display: flex; gap: 6px;">
+                            <input type="text" id="bulk-default-class" placeholder="VD: 7A" style="flex: 1; min-width: 60px; background: rgba(0,0,0,0.45); border: 1px solid rgba(212,175,55,0.3); border-radius: 6px; color: #fff; padding: 8px 10px; font-size: 0.84rem;">
+                            <button type="button" class="btn-secondary" onclick="applyBulkDefaultClass()" style="padding: 7px 10px; font-size: 0.78rem; white-space: nowrap;">Áp dụng</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 2: List of Selected Artworks -->
+            <div id="bulk-items-container" style="display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; margin-bottom: 18px;">
+                <div style="text-align: center; padding: 36px 16px; color: #64748b; border: 1px dashed rgba(255,255,255,0.15); border-radius: 12px;">
+                    Bấm nút <strong>"📷 Chọn Nhiều Ảnh Tranh Từ Máy Tính"</strong> ở trên để thêm cùng lúc nhiều bức tranh (có thể chọn 10, 20, 50 ảnh một lần).
+                </div>
+            </div>
+
+            <!-- Step 3: Submit All -->
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <span id="bulk-progress-text" style="color: #34d399; font-size: 0.9rem; font-weight: 600;"></span>
+                <div style="display: flex; gap: 10px;">
+                    <button type="button" class="btn-secondary" onclick="closeBulkUploadModal()">Đóng</button>
+                    <button type="button" id="btn-submit-bulk" class="btn-primary" onclick="submitBulkArtworks()" style="background: linear-gradient(135deg, #10b981, #059669); border-color: #34d399; padding: 11px 24px; font-weight: 700;">
+                        🚀 Đăng Toàn Bộ Lên Bảo Tàng
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="toast" class="toast hidden">
         <span id="toast-icon">✨</span>
         <span id="toast-message">Thông báo</span>
